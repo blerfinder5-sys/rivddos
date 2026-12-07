@@ -1,0 +1,42 @@
+# rivddos - requirements
+# =====================================================================
+# There are no third-party packages in the flood engines.
+# Everything is Python standard library, so `pip install -r` fetches
+# nothing and works offline.
+#
+#   python -m pip install -r requirements.txt     -> nothing to install
+#   python rivddos.py                             -> run
+#
+# Requires: Python 3.8 or newer, 64-bit recommended.
+#   Tested on 3.13 (Windows 11) and 3.11 (Linux). 3.8+ compiles and runs;
+#   f-strings, walrus-free code and argparse only, so older 3.x works too.
+#
+# `pip install python3.8` is not a real pip package - the interpreter is
+# installed from python.org or the distro, not from pip.
+# ---------------------------------------------------------------------
+# PERMISSIONS AND KERNEL SETTINGS (not installable, but needed for full power)
+# ---------------------------------------------------------------------
+# raw sockets (syn / both / all): root on Linux, Administrator on Windows.
+# Without them rivddos drops to udp/http automatically - no crash.
+#
+# Linux, raise the kernel send buffers once per boot:
+#   sudo sysctl -w net.core.wmem_max=33554432
+#   sudo sysctl -w net.core.wmem_default=33554432
+#   sudo sysctl -w net.core.netdev_max_backlog=16384
+#
+# Windows: run the terminal as Administrator and allow python.exe in the
+# firewall prompt, otherwise WinError 10013 / 10055 appear.
+# ---------------------------------------------------------------------
+# OPTIONAL, NOT REQUIRED (commented out - uncomment only if you want them)
+# ---------------------------------------------------------------------
+# The terminal UI, the DNS/SRV resolution and both flood engines are
+# hand-written with ANSI escapes and stdlib modules, so none of these
+# are imported by rivddos.py:
+#
+# pystyle            # legacy gradient helper used by the older brutalize build
+# colorama           # only if you run an ANSI-less Windows console (10 and newer fine)
+# dnspython          # only if you want SRV lookups with a timeout instead of the built-in one
+# rich               # not used by rivddos, but handy for a table viewer
+#
+# Reference hardware target for full power is a wired link; Wi-Fi halves pps
+# because of airtime and retries.
