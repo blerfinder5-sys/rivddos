@@ -5,11 +5,10 @@ UDP / TCP SYN / HTTP GET flooder — ერთი ფაილი, მხოლ�
 ## დაყენება
 
 ```bash
-git clone https://github.com/<შენი-რეპო>/rivddos
+git clone https://github.com/blerfinder5-sys/rivddos.git
 cd rivddos
-pip install -r requirements.txt     # არაფერს ტვირთავს — გარე ბიბლიოთეკა არ არის
-python rivddos.py                   # ან python3 rivddos.py
-```
+pip install -r requirements.txt
+python rivddos.py
 
 Python 3.8+ (სატესტო გარემო: 3.13 / Windows 11 და Linux).
 
