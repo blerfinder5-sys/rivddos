@@ -5,10 +5,10 @@ UDP / TCP SYN / HTTP GET flooder — ერთი ფაილი, მხოლ�
 ## დაყენება
 
 ```bash
-git clone https://github.com/blerfinder5-sys/rivddos.git
+git clone https://github.com/<შენი-რეპო>/rivddos
 cd rivddos
-pip install -r requirements.txt
-python rivddos.py
+pip install -r requirements.txt     # არაფერს ტვირთავს — გარე ბიბლიოთეკა არ არის
+python rivddos.py                   # ან python3 rivddos.py
 ```
 
 Python 3.8+ (სატესტო გარემო: 3.13 / Windows 11 და Linux).
@@ -78,9 +78,67 @@ net.core.wmem_default=33554432
 net.core.netdev_max_backlog=16384
 ```
 
+## HTTP / HTTPS (L7)
+
+`-m http` აპლიკაციის ფენაზე ურტყამს: თითო მოთხოვნაზე ნამდვილი TCP handshake და GET.
+
+- **root არ სჭირდება.** `sudo` აქ საჭირო არაა.
+- **HTTPS ავტომატურია** 443/8443/9443 პორტებზე. იძულებით: `--tls on`, გამორთვა: `--tls off`.
+- ნაგულისხმევი რეჟიმი **per-request** (ახალი კავშირი თითო დარტყმაზე); keep-alive-ს `--http-mode keep-alive`.
+- `--timeout 0.5` — connect-ის ლოდინი წამებში. ნაგულისხმევი 0.25, HTTPS-ზე მინიმუმ 1.2.
+
+**L7 ბევრ worker-ს ვერ იტანს.** 400 worker-ით სერვერი იჭედება და req/s ეცემა, ამიტომ http-ისთვის ნაგულისხმევი დაბალია (ბირთვი × 2, ჭერი 24, 1 პროცესი). თუ `to` (timeout) იზრდება — `-n` შეამცირე, თუ `fail` იზრდება — სამიზნე უარყოფს.
+
+მრიცხველები: `http req/s` = გაგზავნილი მოთხოვნა, `fail` = უარყოფილი (RST), `reconn` = გახსნილი კავშირი, `to` = უპასუხოდ დარჩენილი handshake. `○ silent` = პორტი დუმს, იქ `-m udp` ან `-m syn` ჯობია.
+
 ## შეზღუდვები
 
 - SYN-ს `sudo` / Administrator სჭირდება; უფლების გარეშე ავტომატურად გამოტოვებს და დანარჩენ ვექტორზე გადადის.
 - spoofed წყაროზე SYN-ACK უკან არ ბრუნდება — kernel RST-ს არ აგზავნის, backlog ივსება.
 - Cloudflare/Google frontend-ს მილიონი pps მაინც უნდა; სახლის არხით ვერ დააწვებით.
 - Windows-ის raw socket-ს ბირთვი ადრე ჭრის; `WinError 10055` თუ გხვდათ — `-n` შეამცირე.
+- `req/s` ითვლის syscall-ს, რომელმაც OK დააბრუნა — არა დადასტურებულ HTTP პასუხს.
+- TLS handshake CPU-ზე ძვირია; სუსტ მანქანაზე ან სუსტ სერვერზე `to` ბუნებრივად იზრდება.
+
+## v4 engine notes
+
+**What changed and why.** The old send core waited. Every vector ran through
+`select()` and per-packet tuple work, so the flood idled whenever the target
+was slow, and L7 defaults were cut down to paper over it. Now nothing in a hot
+loop blocks.
+
+- **Socket pool.** Each worker keeps N descriptors (default scales with cores,
+  `--pool` to override). One socket serialises on its own send queue; a pool is
+  what the kernel drains in parallel. This is the single biggest change.
+- **UDP / SYN / ICMP / DNS / NTP** run non-blocking on pre-built packet rings -
+  a full buffer raises `BlockingIOError` and is counted, never waited on.
+- **HTTP / HTTPS** uses blocking connect/send in its own thread with a pool of
+  in-flight handshakes. No readiness round trip, no dead seconds.
+- **Kernel tuning** (`--no-tune` to skip): wmem/rmem 16 MB, backlog 50000,
+  port range 1024-65535. Buffer ceilings cap throughput before the program does.
+- **Peak pps** is on screen so a stall is obvious in one second.
+
+### Methods
+
+| vector | layer | when |
+|---|---|---|
+| `udp` | L4 | raw volume - games 25565/27015, VoIP 3478, memcached 11211 |
+| `bypass` | L4 | same volume, random destination port - slips past port filters |
+| `syn` | L4 | connection table - any TCP service, raw socket |
+| `http` | L7 | web only - 80, 8080, TLS on 443/8443 |
+| `dns` | L4 | DNS amplification, needs a resolver with recursion open |
+| `ntp` | L4 | NTP monlist amplification, old time servers on 123 |
+| `icmp` | L3 | ping echo - tiny, reaches any host, raw socket |
+| `both` / `all` | L4 / L4+L7 | mixed volume |
+| `slow` modes | - | not implemented (HTTP/2 and reflection lists are out of scope) |
+
+`--amp-target` sends dns/ntp straight at the target instead of the public
+resolver list.
+
+### Measured on loopback (relative, not a promise for your uplink)
+
+- UDP, 64 threads x 2 processes: 343k pps sent, 505 Mb/s, zero failures.
+- HTTP per-request against a local server: continuous, no dead seconds.
+- Closed port: fast refusals, verdict `● failing`, no frozen screen.
+- SYN and ICMP need root/Administrator; without it the run downgrades to `udp`
+  and says so on the panel.
